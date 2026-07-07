@@ -1,75 +1,87 @@
 # llmtape
 
-**Deterministic testing for LLM apps.** Record real LLM calls once, replay them
-forever, and assert on them *semantically* — right inside Vitest or Jest. No
-account, no dashboard, no vendor lock-in.
+Deterministic testing for LLM apps. Record real LLM calls once, replay them
+forever, and assert on them semantically — inside the test runner you already
+use. No account, no dashboard, no vendor lock-in.
 
 ```ts
 import { createReplayFetch } from "llmtape";
 import Anthropic from "@anthropic-ai/sdk";
 
-// Wrap fetch once. First run records to __tapes__/; every run after replays.
+// Wrap fetch once. The first run records to __tapes__/; every run after replays.
 const client = new Anthropic({ fetch: createReplayFetch() });
 ```
 
 ## Why
 
-LLM outputs are non-deterministic and cost money and latency — so most people
-either don't test their AI code, write brittle string-match tests, or adopt a
-heavy SaaS platform. `llmtape` is the lightweight, open-source option that lives
-in the test runner you already use.
+LLM responses are non-deterministic and cost money and latency, so most people
+either skip testing their AI code, write brittle string-match tests, or take on
+a heavy SaaS platform. llmtape is the small, open-source option that lives in
+Vitest or Jest.
 
-- 🎯 **Deterministic** — replayed tests never call the API, so they're fast, free, and stable.
-- 🔑 **No secrets in CI** — replay mode needs no API key.
-- 🔌 **One interceptor, every provider** — it wraps `fetch`, which the Anthropic and OpenAI SDKs both use.
-- 📼 **Git-diffable tapes** — tapes are pretty-printed JSON, so a prompt or output change shows up in code review.
+- Replayed tests never call the API — fast, free, and stable.
+- Replay mode needs no API key, so CI holds no secrets.
+- It wraps `fetch`, which the Anthropic and OpenAI SDKs both use, so one
+  interceptor covers every provider.
+- Tapes are pretty-printed JSON. When a prompt or an output changes, it shows up
+  in the diff during code review.
 
 ## How it works
 
-`createReplayFetch()` returns a drop-in `fetch`. Each request gets a stable key
-(method + url + body); the first run records the response to `__tapes__/<key>.json`,
-and later runs replay it instead of hitting the network.
+`createReplayFetch()` returns a `fetch`. Each request gets a stable key from its
+method, URL, and body. The first run records the response to
+`__tapes__/<key>.json`; later runs serve that tape instead of hitting the
+network.
 
-```
-  record mode                    replay mode (CI)
-  ───────────                    ────────────────
-  request ─▶ real API            request ─▶ tape on disk ─▶ response
-          └▶ save tape                    (no network, no key, no cost)
-```
+Three modes, set per call or via `LLMTAPE_MODE` / `LLMTAPE_DIR`:
 
-Three modes: `record` (always hit the API and save), `replay` (only serve tapes;
-error on a miss), `auto` (replay a hit, record a miss). Set per call or via
-`LLMTAPE_MODE` / `LLMTAPE_DIR`.
+| Mode | Behaviour |
+| --- | --- |
+| `record` | Always call the API and overwrite the tape. |
+| `replay` | Only serve tapes; throw on a miss. Use this in CI. |
+| `auto` (default) | Replay a hit, record a miss. |
+
+Credentials are stripped before anything is written: `authorization`,
+`x-api-key`, `cookie`, and similar request headers never reach the tape, so a
+tape is safe to commit. Response `content-encoding` / `content-length` are
+dropped too, since the body is stored decoded.
 
 ## Assertions
 
 ```ts
 import { containsClaim, doesNotHallucinate, matchers } from "llmtape";
 
+// plain functions
 expect(containsClaim(answer, "Paris")).toBe(true);
 expect(doesNotHallucinate(answer, ["as an AI", "I cannot"])).toBe(true);
 
-// or as Vitest/Jest matchers:
+// or as Vitest / Jest matchers
 expect.extend(matchers);
-expect(answer).toContainClaim("Paris").toNotHallucinate(["as an AI"]);
+expect(answer).toContainClaim("Paris");
+expect(answer).toNotHallucinate(["as an AI"]);
 ```
 
-## Status
+Matching is lexical in this version — fast, deterministic, and free.
+Embedding-similarity and an optional LLM-judge matcher are on the roadmap.
 
-**v0.0 — scaffold.** The record/replay core and lexical matchers work and are
-tested offline. On the roadmap:
+## Limitations (honest ones)
 
-- [ ] Streaming / SSE capture (LLM responses stream — the trickiest bit)
-- [ ] Embedding-similarity and optional LLM-judge matchers
-- [ ] Cost + latency report from recorded tapes
-- [ ] First-class Jest adapter and a `expect.extend` bundle
-- [ ] Configurable request normalization (which fields to ignore)
+- **Streaming isn't replayed as a stream yet.** A streamed response is captured
+  as its full buffered body, so a client using `stream: true` won't get
+  incremental chunks back on replay. This is the next feature.
+- **A request maps to exactly one tape.** Retries of an identical call reuse the
+  same recording (usually what you want). Two identical requests that should
+  return *different* responses can't be distinguished — in practice LLM
+  conversation turns differ by body, so they get separate tapes.
+- **Request matching is exact** on method + URL + body. If your body contains a
+  nondeterministic field (a random id, a timestamp), configurable normalization
+  isn't in yet, so those calls won't match on replay.
 
 ## Develop
 
 ```bash
 npm install
-npm test        # offline record→replay round-trip + matcher tests
+npm test        # offline record→replay round-trip, matchers, and adversarial cases
 npm run build   # dual ESM + CJS via tsup
 ```
 

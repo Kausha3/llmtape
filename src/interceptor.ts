@@ -1,103 +1,100 @@
 import { keyForRequest, TapeStore } from "./tape.js";
 import type { Mode, Tape, TapeRequest } from "./types.js";
 
-// Derived from the global fetch so we don't depend on the DOM lib's `RequestInfo`.
 type FetchInput = Parameters<typeof fetch>[0];
 
-export interface ReplayFetchOptions {
-  /** "record" always hits the network and saves; "replay" only serves tapes;
-   *  "auto" replays a hit and records a miss. Defaults to $LLMTAPE_MODE or "auto". */
-  mode?: Mode;
-  /** Directory tapes live in. Defaults to $LLMTAPE_DIR or "__tapes__". */
-  tapeDir?: string;
-  /** The underlying fetch to record against. Defaults to global fetch. Injectable for tests. */
-  fetch?: typeof fetch;
-  /** Injectable clock (for deterministic latency in tests). */
-  now?: () => number;
-  /** Injectable timestamp string. */
-  timestamp?: () => string;
-}
+// Request headers that would leak credentials if written to a committed tape.
+const SENSITIVE_REQUEST_HEADERS = new Set([
+  "authorization",
+  "proxy-authorization",
+  "x-api-key",
+  "api-key",
+  "openai-api-key",
+  "cookie",
+]);
 
-function headersToObject(h: Headers): Record<string, string> {
+// Response headers that describe the encoded wire body. A tape stores the body
+// already decoded, so replaying these would make the client try to gunzip or
+// re-length plain text.
+const WIRE_RESPONSE_HEADERS = new Set([
+  "content-encoding",
+  "content-length",
+  "transfer-encoding",
+]);
+
+// The Fetch spec lower-cases header names, so `drop` can match directly.
+function headersToObject(h: Headers, drop?: Set<string>): Record<string, string> {
   const out: Record<string, string> = {};
   h.forEach((value, key) => {
-    out[key] = value;
+    if (!drop?.has(key)) out[key] = value;
   });
   return out;
 }
 
-async function toTapeRequest(
-  input: FetchInput,
-  init?: RequestInit,
-): Promise<TapeRequest> {
+async function toTapeRequest(input: FetchInput, init?: RequestInit): Promise<TapeRequest> {
   const req = new Request(input as FetchInput, init);
-  const noBody = req.method === "GET" || req.method === "HEAD";
-  const body = noBody ? "" : await req.clone().text();
+  const hasBody = req.method !== "GET" && req.method !== "HEAD";
   return {
     method: req.method,
     url: req.url,
-    headers: headersToObject(req.headers),
-    body,
+    headers: headersToObject(req.headers, SENSITIVE_REQUEST_HEADERS),
+    body: hasBody ? await req.clone().text() : "",
   };
 }
 
-function tapeToResponse(tape: Tape): Response {
-  return new Response(tape.response.body, {
-    status: tape.response.status,
-    headers: tape.response.headers,
-  });
+export interface ReplayFetchOptions {
+  /** "record" always calls the network and saves; "replay" only serves tapes
+   *  and errors on a miss; "auto" replays a hit and records a miss.
+   *  Defaults to $LLMTAPE_MODE, else "auto". */
+  mode?: Mode;
+  /** Where tapes live. Defaults to $LLMTAPE_DIR, else "__tapes__". */
+  tapeDir?: string;
+  /** The fetch to record against. Defaults to global fetch; injectable for tests. */
+  fetch?: typeof fetch;
 }
 
 /**
- * Wrap a fetch so LLM calls are recorded on first run and replayed
- * deterministically afterwards. Pass the returned function anywhere a fetch is
- * accepted — e.g. `new Anthropic({ fetch: replayFetch })`.
+ * Returns a drop-in `fetch` that records LLM calls on first run and replays them
+ * deterministically after. Pass it wherever a fetch is accepted, e.g.
+ * `new Anthropic({ fetch: createReplayFetch() })`.
  */
 export function createReplayFetch(opts: ReplayFetchOptions = {}): typeof fetch {
-  const mode: Mode =
-    opts.mode ?? (process.env.LLMTAPE_MODE as Mode) ?? "auto";
-  const dir = opts.tapeDir ?? process.env.LLMTAPE_DIR ?? "__tapes__";
-  const store = new TapeStore(dir);
+  const mode: Mode = opts.mode ?? (process.env.LLMTAPE_MODE as Mode) ?? "auto";
+  const store = new TapeStore(opts.tapeDir ?? process.env.LLMTAPE_DIR ?? "__tapes__");
   const underlying = opts.fetch ?? globalThis.fetch;
-  const now = opts.now ?? (() => Date.now());
-  const stamp = opts.timestamp ?? (() => new Date(now()).toISOString());
 
-  const replayFetch = async (
-    input: FetchInput,
-    init?: RequestInit,
-  ): Promise<Response> => {
-    const tapeReq = await toTapeRequest(input, init);
-    const key = keyForRequest(tapeReq);
-    const existing = store.load(key);
+  return (async (input: FetchInput, init?: RequestInit): Promise<Response> => {
+    const request = await toTapeRequest(input, init);
+    const key = keyForRequest(request);
+    const cached = store.load(key);
 
-    if ((mode === "replay" || mode === "auto") && existing) {
-      return tapeToResponse(existing);
+    if (cached && mode !== "record") {
+      return new Response(cached.response.body, {
+        status: cached.response.status,
+        headers: cached.response.headers,
+      });
     }
-    if (mode === "replay" && !existing) {
+    if (mode === "replay") {
       throw new Error(
-        `[llmtape] No tape found in replay mode for ${tapeReq.method} ${tapeReq.url} ` +
-          `(key ${key}). Re-run with mode "record" (or LLMTAPE_MODE=record) to capture it.`,
+        `[llmtape] no tape for ${request.method} ${request.url} (key ${key}). ` +
+          `Record it first with mode "record" or LLMTAPE_MODE=record.`,
       );
     }
 
-    // record, or an auto-miss that we record on the fly
-    const started = now();
-    const res = await underlying(input as FetchInput, init);
-    const bodyText = await res.clone().text();
+    const startedAt = Date.now();
+    const response = await underlying(input as FetchInput, init);
     const tape: Tape = {
       key,
-      recordedAt: stamp(),
-      request: tapeReq,
+      recordedAt: new Date().toISOString(),
+      request,
       response: {
-        status: res.status,
-        headers: headersToObject(res.headers),
-        body: bodyText,
+        status: response.status,
+        headers: headersToObject(response.headers, WIRE_RESPONSE_HEADERS),
+        body: await response.clone().text(),
       },
-      meta: { latencyMs: now() - started },
+      meta: { latencyMs: Date.now() - startedAt },
     };
     store.save(tape);
-    return res;
-  };
-
-  return replayFetch as typeof fetch;
+    return response;
+  }) as typeof fetch;
 }

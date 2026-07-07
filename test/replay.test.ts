@@ -56,7 +56,7 @@ describe("record → replay round-trip", () => {
   it("throws in replay mode when there is no tape", async () => {
     const llm = fakeLLM("x");
     const replay = createReplayFetch({ mode: "replay", tapeDir: dir, fetch: llm.fn });
-    await expect(replay(URL, INIT)).rejects.toThrow(/No tape found/);
+    await expect(replay(URL, INIT)).rejects.toThrow(/no tape/i);
   });
 });
 
