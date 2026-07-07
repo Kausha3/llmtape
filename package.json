@@ -1,0 +1,46 @@
+{
+  "name": "llmtape",
+  "version": "0.0.1",
+  "description": "Deterministic testing for LLM apps — record real LLM calls once, replay them forever, assert semantically. Lives in your test runner.",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts --format esm,cjs --dts --clean",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [
+    "llm",
+    "testing",
+    "vcr",
+    "record",
+    "replay",
+    "snapshot",
+    "vitest",
+    "jest",
+    "openai",
+    "anthropic",
+    "evals"
+  ],
+  "license": "MIT",
+  "author": "Kausha Trivedi",
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "tsup": "^8.0.2",
+    "typescript": "^5.4.5",
+    "vitest": "^1.6.0"
+  }
+}

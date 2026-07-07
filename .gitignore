@@ -1,0 +1,7 @@
+node_modules/
+dist/
+coverage/
+*.log
+.DS_Store
+
+# NOTE: __tapes__/ is deliberately NOT ignored — committing tapes is the point.
