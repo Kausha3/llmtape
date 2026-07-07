@@ -61,8 +61,24 @@ expect(answer).toContainClaim("Paris");
 expect(answer).toNotHallucinate(["as an AI"]);
 ```
 
-Matching is lexical in this version — fast, deterministic, and free.
-Embedding-similarity and an optional LLM-judge matcher are on the roadmap.
+### Similarity matching
+
+`toContainClaim` is a substring check. For reworded answers, match on similarity:
+
+```ts
+import { isSimilar } from "llmtape";
+
+// offline, deterministic, overlap-based — no model, no key
+expect(answer).toBeSimilarTo("The capital of France is Paris");
+
+// meaning-based — bring any embedder (whose calls can be recorded too)
+await isSimilar(answer, "it's Paris", { embed: myEmbedder, threshold: 0.8 });
+```
+
+The built-in scorer is token-overlap cosine: it catches reordered and reworded
+answers, but not synonyms that share no words (`car` vs `automobile`). Pass
+`embed` for true semantic matching. An optional LLM-judge matcher is on the
+roadmap.
 
 ## Matching requests with volatile fields
 

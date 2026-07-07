@@ -1,6 +1,8 @@
+import { lexicalSimilarity } from "./similarity.js";
+
 /**
- * Semantic assertions. v0.1 is intentionally lexical (fast, deterministic, zero
- * cost); v0.2 adds embedding-similarity and an optional LLM-judge matcher.
+ * Assertions over LLM output. The lexical ones here are fast, deterministic, and
+ * free; for meaning-based matching bring an embedder to `isSimilar`.
  */
 
 export function containsClaim(text: string, claim: string): boolean {
@@ -44,6 +46,18 @@ export const matchers = {
         pass
           ? `expected response to mention one of ${JSON.stringify(forbidden)}`
           : `expected response NOT to mention "${hit}", but it did:\n${received}`,
+    };
+  },
+  // Lexical (overlap-based) similarity. For meaning-based matching use the
+  // async `isSimilar` with an embedder instead.
+  toBeSimilarTo(received: string, expected: string, threshold = 0.6): MatcherResult {
+    const score = lexicalSimilarity(received, expected);
+    const pass = score >= threshold;
+    return {
+      pass,
+      message: () =>
+        `expected similarity ${score.toFixed(2)} to ${pass ? "be below" : "reach"} ` +
+        `threshold ${threshold}\n  received: ${received}\n  expected: ${expected}`,
     };
   },
 };
