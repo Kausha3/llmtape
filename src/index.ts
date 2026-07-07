@@ -6,3 +6,5 @@ export type { Mode, Tape, TapeRequest, TapeResponse } from "./types.js";
 export { containsClaim, doesNotHallucinate, matchers } from "./matchers.js";
 export { cosine, lexicalSimilarity, similarity, isSimilar } from "./similarity.js";
 export type { Embedder, SimilarityOptions, IsSimilarOptions } from "./similarity.js";
+export { report, reportDir } from "./report.js";
+export type { Report, Pricing, UsageTotals } from "./report.js";

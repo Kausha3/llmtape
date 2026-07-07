@@ -101,6 +101,24 @@ createReplayFetch({
 
 Use the same option in record and replay so the keys line up.
 
+## Cost & latency report
+
+Every tape records how long the call took and what it cost. Turn a directory of
+them into a summary:
+
+```ts
+import { reportDir } from "llmtape";
+
+const r = reportDir("__tapes__", {
+  "claude-opus-4-20250101": { inputPerMTok: 15, outputPerMTok: 75 },
+});
+// { interactions, latencyMs: { total, average },
+//   tokens: { inputTokens, outputTokens }, byModel: {...}, costUsd: 0.0012 }
+```
+
+Token usage is read from each recorded response — Anthropic and OpenAI shapes,
+including streaming. `costUsd` appears only when you pass a pricing table.
+
 ## Limitations (honest ones)
 
 - **Streaming works, but is buffered.** `stream: true` records and replays
