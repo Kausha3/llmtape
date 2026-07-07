@@ -1,6 +1,6 @@
 {
   "name": "llmtape",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Deterministic testing for LLM apps — record real LLM calls once, replay them forever, assert semantically. Lives in your test runner.",
   "type": "module",
   "main": "./dist/index.cjs",

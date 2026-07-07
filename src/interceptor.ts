@@ -1,4 +1,5 @@
 import { keyForRequest, TapeStore } from "./tape.js";
+import type { KeyOptions } from "./tape.js";
 import type { Mode, Tape, TapeRequest } from "./types.js";
 
 type FetchInput = Parameters<typeof fetch>[0];
@@ -51,6 +52,11 @@ export interface ReplayFetchOptions {
   tapeDir?: string;
   /** The fetch to record against. Defaults to global fetch; injectable for tests. */
   fetch?: typeof fetch;
+  /** JSON body dot-paths to ignore when matching, e.g. ["request_id"], so a
+   *  nondeterministic field doesn't miss its tape on replay. */
+  ignoreBodyPaths?: string[];
+  /** Full control over request matching; overrides ignoreBodyPaths. */
+  fingerprint?: (req: TapeRequest) => unknown;
 }
 
 /**
@@ -62,10 +68,14 @@ export function createReplayFetch(opts: ReplayFetchOptions = {}): typeof fetch {
   const mode: Mode = opts.mode ?? (process.env.LLMTAPE_MODE as Mode) ?? "auto";
   const store = new TapeStore(opts.tapeDir ?? process.env.LLMTAPE_DIR ?? "__tapes__");
   const underlying = opts.fetch ?? globalThis.fetch;
+  const keyOpts: KeyOptions = {
+    ignoreBodyPaths: opts.ignoreBodyPaths,
+    fingerprint: opts.fingerprint,
+  };
 
   return (async (input: FetchInput, init?: RequestInit): Promise<Response> => {
     const request = await toTapeRequest(input, init);
-    const key = keyForRequest(request);
+    const key = keyForRequest(request, keyOpts);
     const cached = store.load(key);
 
     if (cached && mode !== "record") {

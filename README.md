@@ -64,6 +64,27 @@ expect(answer).toNotHallucinate(["as an AI"]);
 Matching is lexical in this version — fast, deterministic, and free.
 Embedding-similarity and an optional LLM-judge matcher are on the roadmap.
 
+## Matching requests with volatile fields
+
+By default a request matches on method + URL + body exactly. If your body
+carries a nondeterministic field — a random id, a timestamp — drop it from the
+match with `ignoreBodyPaths`:
+
+```ts
+createReplayFetch({ ignoreBodyPaths: ["request_id", "metadata.timestamp"] });
+```
+
+For anything more involved (say, ignoring a query-string parameter), take full
+control with `fingerprint`:
+
+```ts
+createReplayFetch({
+  fingerprint: (req) => ({ method: req.method, url: req.url.split("?")[0], body: req.body }),
+});
+```
+
+Use the same option in record and replay so the keys line up.
+
 ## Limitations (honest ones)
 
 - **Streaming works, but is buffered.** `stream: true` records and replays
@@ -77,9 +98,9 @@ Embedding-similarity and an optional LLM-judge matcher are on the roadmap.
   same recording (usually what you want). Two identical requests that should
   return *different* responses can't be distinguished — in practice LLM
   conversation turns differ by body, so they get separate tapes.
-- **Request matching is exact** on method + URL + body. If your body contains a
-  nondeterministic field (a random id, a timestamp), configurable normalization
-  isn't in yet, so those calls won't match on replay.
+- **Request matching is exact by default.** A nondeterministic body field will
+  miss its tape on replay unless you name it in `ignoreBodyPaths` (or handle it
+  with `fingerprint`) — see "Matching requests with volatile fields" above.
 
 ## Develop
 
