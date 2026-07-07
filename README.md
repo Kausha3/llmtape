@@ -66,9 +66,13 @@ Embedding-similarity and an optional LLM-judge matcher are on the roadmap.
 
 ## Limitations (honest ones)
 
-- **Streaming isn't replayed as a stream yet.** A streamed response is captured
-  as its full buffered body, so a client using `stream: true` won't get
-  incremental chunks back on replay. This is the next feature.
+- **Streaming works, but is buffered.** `stream: true` records and replays
+  correctly — verified end-to-end against the real Anthropic SDK — and on replay
+  you get the full event sequence back through the async iterator. Two caveats:
+  in *record* mode the response is read to completion before it's returned, so
+  you won't see live token-by-token output while recording; and replayed events
+  arrive with no real-time pacing (which is what you want for a fast,
+  deterministic test).
 - **A request maps to exactly one tape.** Retries of an identical call reuse the
   same recording (usually what you want). Two identical requests that should
   return *different* responses can't be distinguished — in practice LLM
